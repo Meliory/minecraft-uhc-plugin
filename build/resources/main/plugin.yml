@@ -1,0 +1,19 @@
+name: UHCManager
+version: '1.0.0'
+main: UHCPatata.uHCManager.UHCManager
+api-version: '1.21'
+authors: [ Meliory ]
+website: albertsanchez.es
+description: Plugin completo para gestionar partidas de UHC configurables
+
+commands:
+  uhc:
+    description: Comando principal de UHC
+    usage: /uhc <start|stop|pause|resume|reset|set|config|gamerule|reload|status>
+    permission: uhc.admin
+    permission-message: No tienes permiso para usar este comando
+
+permissions:
+  uhc.admin:
+    description: Permite administrar el UHC
+    default: op

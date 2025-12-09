@@ -1,5 +1,7 @@
 # Compiled class file
 *.class
+*.claude
+run/
 
 # Log file
 *.log
