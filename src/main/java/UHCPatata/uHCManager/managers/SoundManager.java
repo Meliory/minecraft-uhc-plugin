@@ -2,6 +2,8 @@ package UHCPatata.uHCManager.managers;
 
 import UHCPatata.uHCManager.config.UHCConfig;
 import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
@@ -23,10 +25,16 @@ public class SoundManager {
         }
 
         try {
-            String cleanName = soundName.replace("minecraft:", "")
-                                       .replace(".", "_")
-                                       .toUpperCase();
-            Sound sound = Sound.valueOf(cleanName);
+            // Remove minecraft: prefix if present
+            String cleanName = soundName.replace("minecraft:", "").toLowerCase();
+            // Create NamespacedKey from the sound name
+            NamespacedKey key = NamespacedKey.minecraft(cleanName);
+            Sound sound = Registry.SOUNDS.get(key);
+
+            if (sound == null) {
+                plugin.getLogger().warning("[Sound Manager] Unknown sound: " + soundName);
+                return;
+            }
 
             for (Player player : Bukkit.getOnlinePlayers()) {
                 player.playSound(player.getLocation(), sound, 1.0f, 1.0f);

@@ -42,7 +42,9 @@ public class WorldBorderManager {
 
             WorldBorder border = world.getWorldBorder();
             double finalDiameter = finalRadius * 2.0;
-            border.setSize(finalDiameter, durationSeconds);
+            // Convert seconds to ticks (1 second = 20 ticks)
+            long durationTicks = durationSeconds * 20L;
+            border.changeSize(finalDiameter, durationTicks);
 
             plugin.getLogger().info("[WorldBorder Manager] Border closing in " +
                                   world.getName() + " to radius=" + finalRadius +

@@ -1,6 +1,8 @@
 package UHCPatata.uHCManager.managers;
 
 import org.bukkit.GameRule;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.Server;
 import org.bukkit.World;
 import org.bukkit.plugin.Plugin;
@@ -51,7 +53,10 @@ public class GameRuleManager {
     @SuppressWarnings("unchecked")
     private boolean setGameRule(World world, String ruleName, String value) {
         try {
-            GameRule<?> gameRule = GameRule.getByName(ruleName);
+            // Convert to snake_case if needed (e.g., doMobSpawning -> do_mob_spawning)
+            String snakeCaseRuleName = ruleName.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
+            NamespacedKey key = NamespacedKey.minecraft(snakeCaseRuleName);
+            GameRule<?> gameRule = Registry.GAME_RULE.get(key);
 
             if (gameRule == null) {
                 plugin.getLogger().warning("[GameRule Manager] Unknown game rule: " + ruleName);

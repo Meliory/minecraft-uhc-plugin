@@ -8,6 +8,8 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.GameRule;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -205,7 +207,10 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
         String ruleName = args[2];
         String value = args[3];
 
-        GameRule<?> gameRule = GameRule.getByName(ruleName);
+        // Convert to snake_case if needed (e.g., doMobSpawning -> do_mob_spawning)
+        String snakeCaseRuleName = ruleName.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
+        NamespacedKey key = NamespacedKey.minecraft(snakeCaseRuleName);
+        GameRule<?> gameRule = Registry.GAME_RULE.get(key);
         if (gameRule == null) {
             sender.sendMessage(Component.text("Game rule no valida: " + ruleName).color(NamedTextColor.RED));
             return false;
@@ -648,7 +653,10 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
                 String category = args[1].toLowerCase();
                 if (category.equals("gamerule")) {
                     String rule = args[2];
-                    GameRule<?> gameRule = GameRule.getByName(rule);
+                    // Convert to snake_case if needed
+                    String snakeCaseRule = rule.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase();
+                    NamespacedKey key = NamespacedKey.minecraft(snakeCaseRule);
+                    GameRule<?> gameRule = Registry.GAME_RULE.get(key);
                     if (gameRule != null) {
                         Class<?> type = gameRule.getType();
                         if (type == Boolean.class) {
