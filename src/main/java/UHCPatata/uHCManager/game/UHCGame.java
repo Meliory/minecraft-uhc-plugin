@@ -1,15 +1,21 @@
 package UHCPatata.uHCManager.game;
 
 import UHCPatata.uHCManager.config.UHCConfig;
+import UHCPatata.uHCManager.listeners.ChatListener;
+import UHCPatata.uHCManager.listeners.DeathMemorialListener;
+import UHCPatata.uHCManager.listeners.DeathGameModeListener;
 import UHCPatata.uHCManager.managers.*;
 import UHCPatata.uHCManager.timer.UHCTimer;
 import UHCPatata.uHCManager.timer.TimerState;
 import UHCPatata.uHCManager.utils.TimeFormatter;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Material;
 import org.bukkit.entity.EntityType;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitRunnable;
 
+import java.time.Duration;
 import java.util.*;
 
 public class UHCGame {
@@ -23,6 +29,12 @@ public class UHCGame {
     private final LootTableManager lootTableManager;
     private final PlayerSpreadManager playerSpreadManager;
     private final SoundManager soundManager;
+    private final TeamManager teamManager;
+    private final KillTracker killTracker;
+    private final UHCScoreboardManager scoreboardManager;
+    private final DimensionManager dimensionManager;
+    private final WinnerDetectionManager winnerDetectionManager;
+    private final DeathGameModeListener deathGameModeListener;
 
     private GamePhase currentPhase;
     private BukkitRunnable gameLoop;
@@ -39,6 +51,11 @@ public class UHCGame {
     private boolean pvpEnabled;
     private boolean borderClosing;
     private boolean inDeathmatch;
+
+    // Dimension closure settings
+    private boolean netherClosureEnabled;
+    private long netherClosureTime;
+    private boolean netherClosed;
 
     public UHCGame(Plugin plugin, UHCConfig config) {
         this.plugin = plugin;
@@ -58,12 +75,35 @@ public class UHCGame {
         this.lootTableManager = new LootTableManager(plugin);
         this.playerSpreadManager = new PlayerSpreadManager(plugin);
         this.soundManager = new SoundManager(plugin, config);
+        this.teamManager = new TeamManager(plugin);
+        this.killTracker = new KillTracker(plugin, teamManager);
+        this.scoreboardManager = new UHCScoreboardManager(plugin, config, teamManager, killTracker);
+
+        boolean endBlocked = config.getBoolean("dimension_closures.end.enabled", true);
+        this.dimensionManager = new DimensionManager(plugin, endBlocked);
+        this.winnerDetectionManager = new WinnerDetectionManager(plugin, teamManager);
+        this.deathGameModeListener = new DeathGameModeListener(plugin, this, config);
 
         this.currentPhase = GamePhase.WAITING;
         this.triggeredAnnouncements = new HashSet<>();
 
         loadConfiguration();
         setupLootTables();
+        registerListeners();
+    }
+
+    private void registerListeners() {
+        plugin.getServer().getPluginManager().registerEvents(new ChatListener(teamManager), plugin);
+        plugin.getServer().getPluginManager().registerEvents(new DeathMemorialListener(plugin), plugin);
+        plugin.getServer().getPluginManager().registerEvents(dimensionManager, plugin);
+        plugin.getServer().getPluginManager().registerEvents(winnerDetectionManager, plugin);
+        plugin.getServer().getPluginManager().registerEvents(killTracker, plugin);
+        plugin.getServer().getPluginManager().registerEvents(deathGameModeListener, plugin);
+
+        // Set winner callback
+        winnerDetectionManager.setWinnerCallback(this::announceWinner);
+
+        plugin.getLogger().info("[UHC Game] Listeners registered");
     }
 
     private void loadConfiguration() {
@@ -74,6 +114,10 @@ public class UHCGame {
         deathmatchTime = config.getLong("timings.deathmatch_start_at_seconds", 9000) * 1000;
         announcementInterval = config.getLong("timings.announcement_interval_seconds", 1800) * 1000;
         customAnnouncementTimes = config.getCustomAnnouncementTimes();
+
+        // Dimension closure settings
+        netherClosureEnabled = config.getBoolean("dimension_closures.nether.enabled", false);
+        netherClosureTime = config.getLong("dimension_closures.nether.close_at_seconds", 7200) * 1000;
 
         plugin.getLogger().info("[UHC Game] Configuration loaded");
     }
@@ -135,6 +179,13 @@ public class UHCGame {
             return;
         }
 
+        // Reload configuration
+        config.reloadConfig();
+        plugin.getLogger().info("[UHC Game] Configuration reloaded");
+
+        // Reload configuration values after config reload
+        loadConfiguration();
+
         plugin.getLogger().info("[UHC Game] Starting UHC game");
         currentPhase = GamePhase.COUNTDOWN;
 
@@ -150,6 +201,10 @@ public class UHCGame {
 
     private void startCountdown() {
         for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
+            // Set to adventure mode
+            player.setGameMode(org.bukkit.GameMode.ADVENTURE);
+
+            // Add immobility effects
             player.addPotionEffect(new org.bukkit.potion.PotionEffect(
                 org.bukkit.potion.PotionEffectType.SLOWNESS,
                 (countdownSeconds + 2) * 20,
@@ -174,6 +229,29 @@ public class UHCGame {
                 false,
                 false
             ));
+
+            // Add saturation and regeneration
+            player.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                org.bukkit.potion.PotionEffectType.SATURATION,
+                (countdownSeconds + 2) * 20,
+                255,
+                false,
+                false,
+                false
+            ));
+            player.addPotionEffect(new org.bukkit.potion.PotionEffect(
+                org.bukkit.potion.PotionEffectType.REGENERATION,
+                (countdownSeconds + 2) * 20,
+                255,
+                false,
+                false,
+                false
+            ));
+
+            // Set food level and saturation to max
+            player.setFoodLevel(20);
+            player.setSaturation(20.0f);
+            player.setHealth(20.0);
         }
 
         new BukkitRunnable() {
@@ -206,8 +284,13 @@ public class UHCGame {
             player.removePotionEffect(org.bukkit.potion.PotionEffectType.SLOWNESS);
             player.removePotionEffect(org.bukkit.potion.PotionEffectType.JUMP_BOOST);
             player.removePotionEffect(org.bukkit.potion.PotionEffectType.DARKNESS);
+            player.removePotionEffect(org.bukkit.potion.PotionEffectType.SATURATION);
+            player.removePotionEffect(org.bukkit.potion.PotionEffectType.REGENERATION);
+
+            // Set to survival mode
+            player.setGameMode(org.bukkit.GameMode.SURVIVAL);
         }
-        plugin.getLogger().info("[UHC Game] Countdown effects removed");
+        plugin.getLogger().info("[UHC Game] Countdown effects removed and players set to survival");
     }
 
     private void startMainGame() {
@@ -222,6 +305,20 @@ public class UHCGame {
         soundManager.playSound("start");
 
         actionBarManager.start(() -> actionBarManager.updateActionBar(timer.getRemainingMillis()));
+
+        // Start scoreboard if enabled
+        if (config.getBoolean("scoreboard.enabled", true)) {
+            // Set dimension closure times in scoreboard
+            Long netherTime = netherClosureEnabled ? netherClosureTime : null;
+            scoreboardManager.setDimensionClosureTimes(netherTime, null);
+            scoreboardManager.start();
+        }
+
+        // Start winner detection
+        winnerDetectionManager.startTracking();
+
+        // Reset kill tracker
+        killTracker.reset();
 
         startGameLoop();
 
@@ -298,7 +395,7 @@ public class UHCGame {
                               " with radius " + String.format("%.2f", spreadRadius) +
                               " (near border)");
 
-        playerSpreadManager.spreadPlayersWithOffset(onlinePlayers, targetWorld, spreadRadius, startAngle);
+        playerSpreadManager.spreadPlayersWithTeams(onlinePlayers, targetWorld, spreadRadius, startAngle, teamManager);
         soundManager.playSound("teleport");
     }
 
@@ -358,6 +455,9 @@ public class UHCGame {
                 long elapsed = timer.getElapsedMillis();
                 long remaining = timer.getRemainingMillis();
 
+                // Update scoreboard with time
+                scoreboardManager.updateWithTime(elapsed, remaining);
+
                 if (!pvpEnabled && elapsed >= pvpEnableTime) {
                     enablePvP();
                 }
@@ -370,7 +470,12 @@ public class UHCGame {
                     startDeathmatch();
                 }
 
-                checkCustomAnnouncements(remaining);
+                // Check if Nether should be closed
+                if (netherClosureEnabled && !netherClosed && elapsed >= netherClosureTime) {
+                    closeNether();
+                }
+
+                checkCustomAnnouncements(elapsed);
 
                 if (System.currentTimeMillis() - lastAnnouncementTime >= announcementInterval) {
                     announcementManager.announceTimeRemaining(TimeFormatter.formatMillis(remaining));
@@ -387,12 +492,13 @@ public class UHCGame {
         gameLoop.runTaskTimer(plugin, 0L, 20L);
     }
 
-    private void checkCustomAnnouncements(long remainingMillis) {
-        int remainingSeconds = (int) (remainingMillis / 1000);
+    private void checkCustomAnnouncements(long elapsedMillis) {
+        int elapsedSeconds = (int) (elapsedMillis / 1000);
 
         for (int announcementTime : customAnnouncementTimes) {
-            if (remainingSeconds <= announcementTime && !triggeredAnnouncements.contains(announcementTime)) {
-                announcementManager.announceTimeRemaining(TimeFormatter.formatSeconds(announcementTime));
+            if (elapsedSeconds >= announcementTime && !triggeredAnnouncements.contains(announcementTime)) {
+                long remaining = timer.getRemainingMillis();
+                announcementManager.announceTimeRemaining(TimeFormatter.formatMillis(remaining));
                 triggeredAnnouncements.add(announcementTime);
             }
         }
@@ -429,9 +535,113 @@ public class UHCGame {
         plugin.getLogger().info("[UHC Game] Deathmatch started");
     }
 
+    private void closeNether() {
+        netherClosed = true;
+        dimensionManager.closeNether();
+        announcementManager.broadcast("&c&l>> &cEL NETHER HA SIDO CERRADO!");
+        plugin.getLogger().info("[UHC Game] Nether closed");
+    }
+
+    private void announceWinner(String winnerName, boolean isTeam) {
+        // Stop the game
+        currentPhase = GamePhase.FINISHED;
+        actionBarManager.stop();
+        scoreboardManager.freeze(); // Freeze instead of stop
+        winnerDetectionManager.stopTracking();
+
+        if (gameLoop != null) {
+            gameLoop.cancel();
+        }
+
+        // Announce winner with title
+        String title;
+        String subtitle;
+
+        if (isTeam) {
+            title = "§6§lEQUIPO GANADOR";
+            subtitle = winnerName;
+        } else {
+            title = "§6§lGANADOR";
+            subtitle = "§e" + winnerName;
+        }
+
+        for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
+            player.showTitle(Title.title(
+                Component.text(title),
+                Component.text(subtitle),
+                Title.Times.times(
+                    Duration.ofMillis(500),
+                    Duration.ofSeconds(5),
+                    Duration.ofSeconds(1)
+                )
+            ));
+        }
+
+        // Broadcast message
+        announcementManager.broadcast("&6&l>> " + (isTeam ? "EQUIPO GANADOR: " : "GANADOR: ") + winnerName);
+
+        // Launch fireworks
+        launchFireworks();
+
+        plugin.getLogger().info("[UHC Game] Winner announced: " + winnerName + " (Team: " + isTeam + ")");
+    }
+
+    private void launchFireworks() {
+        for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
+            org.bukkit.Location loc = player.getLocation();
+
+            // Launch 5 fireworks
+            for (int i = 0; i < 5; i++) {
+                new org.bukkit.scheduler.BukkitRunnable() {
+                    @Override
+                    public void run() {
+                        org.bukkit.entity.Firework firework = (org.bukkit.entity.Firework) loc.getWorld()
+                            .spawnEntity(loc, org.bukkit.entity.EntityType.FIREWORK_ROCKET);
+
+                        org.bukkit.inventory.meta.FireworkMeta meta = firework.getFireworkMeta();
+
+                        // Random colors
+                        org.bukkit.Color[] colors = {
+                            org.bukkit.Color.RED,
+                            org.bukkit.Color.YELLOW,
+                            org.bukkit.Color.LIME,
+                            org.bukkit.Color.AQUA,
+                            org.bukkit.Color.FUCHSIA
+                        };
+
+                        org.bukkit.FireworkEffect.Type[] types = {
+                            org.bukkit.FireworkEffect.Type.BALL,
+                            org.bukkit.FireworkEffect.Type.BALL_LARGE,
+                            org.bukkit.FireworkEffect.Type.STAR,
+                            org.bukkit.FireworkEffect.Type.BURST
+                        };
+
+                        Random random = new Random();
+
+                        org.bukkit.FireworkEffect effect = org.bukkit.FireworkEffect.builder()
+                            .withColor(colors[random.nextInt(colors.length)])
+                            .withFade(colors[random.nextInt(colors.length)])
+                            .with(types[random.nextInt(types.length)])
+                            .trail(random.nextBoolean())
+                            .flicker(random.nextBoolean())
+                            .build();
+
+                        meta.addEffect(effect);
+                        meta.setPower(1);
+                        firework.setFireworkMeta(meta);
+                    }
+                }.runTaskLater(plugin, i * 10L);
+            }
+        }
+
+        plugin.getLogger().info("[UHC Game] Fireworks launched");
+    }
+
     private void endGame() {
         currentPhase = GamePhase.FINISHED;
         actionBarManager.stop();
+        scoreboardManager.freeze(); // Freeze instead of stop
+        winnerDetectionManager.stopTracking();
 
         if (gameLoop != null) {
             gameLoop.cancel();
@@ -444,6 +654,8 @@ public class UHCGame {
     public void stop() {
         timer.stop();
         actionBarManager.stop();
+        scoreboardManager.stop();
+        winnerDetectionManager.stopTracking();
 
         if (gameLoop != null) {
             gameLoop.cancel();
@@ -467,10 +679,13 @@ public class UHCGame {
         stop();
         timer.reset();
         borderManager.reset();
+        deathGameModeListener.reset();
+        teamManager.clearAllScoreboardTeamMembers();
         triggeredAnnouncements.clear();
         pvpEnabled = false;
         borderClosing = false;
         inDeathmatch = false;
+        netherClosed = false;
         plugin.getLogger().info("[UHC Game] Game reset");
     }
 
@@ -488,5 +703,13 @@ public class UHCGame {
 
     public UHCConfig getConfig() {
         return config;
+    }
+
+    public TeamManager getTeamManager() {
+        return teamManager;
+    }
+
+    public PlayerSpreadManager getPlayerSpreadManager() {
+        return playerSpreadManager;
     }
 }

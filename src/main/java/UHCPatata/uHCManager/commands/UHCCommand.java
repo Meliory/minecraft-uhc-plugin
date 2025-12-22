@@ -1,20 +1,25 @@
 package UHCPatata.uHCManager.commands;
 
 import UHCPatata.uHCManager.game.UHCGame;
+import UHCPatata.uHCManager.team.Team;
 import UHCPatata.uHCManager.utils.TimeFormatter;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
+import org.bukkit.ChatColor;
 import org.bukkit.GameRule;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 public class UHCCommand implements CommandExecutor, TabCompleter {
     private final UHCGame game;
@@ -60,6 +65,9 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
             case "status":
                 return handleStatus(sender);
 
+            case "team":
+                return handleTeam(sender, args);
+
             default:
                 sender.sendMessage(Component.text("Comando desconocido. Usa /uhc help").color(NamedTextColor.RED));
                 return true;
@@ -104,7 +112,11 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
     private boolean handleTime(CommandSender sender, String[] args) {
         if (args.length < 2) {
             sender.sendMessage(Component.text("Uso: /uhc time <set|add|remove> <tiempo>").color(NamedTextColor.RED));
-            sender.sendMessage(Component.text("Ejemplos: /uhc time set 300  o  /uhc time add 1h  o  /uhc time remove 30s").color(NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("Establece el tiempo TRANSCURRIDO desde el inicio de la partida").color(NamedTextColor.YELLOW));
+            sender.sendMessage(Component.text("Ejemplos:").color(NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("  /uhc time set 300   - Establece 5 minutos transcurridos").color(NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("  /uhc time add 1h    - Añade 1 hora al tiempo transcurrido").color(NamedTextColor.GRAY));
+            sender.sendMessage(Component.text("  /uhc time remove 30 - Quita 30 segundos al tiempo transcurrido").color(NamedTextColor.GRAY));
             return false;
         }
 
@@ -262,6 +274,217 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
+    private boolean handleTeam(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sender.sendMessage(Component.text("Uso: /uhc team <create|delete|add|remove|color|list|info>").color(NamedTextColor.RED));
+            return false;
+        }
+
+        String subCommand = args[1].toLowerCase();
+
+        switch (subCommand) {
+            case "create":
+                return handleTeamCreate(sender, args);
+            case "delete":
+                return handleTeamDelete(sender, args);
+            case "add":
+                return handleTeamAdd(sender, args);
+            case "remove":
+                return handleTeamRemove(sender, args);
+            case "color":
+                return handleTeamColor(sender, args);
+            case "list":
+                return handleTeamList(sender);
+            case "info":
+                return handleTeamInfo(sender, args);
+            default:
+                sender.sendMessage(Component.text("Subcomando desconocido. Usa: create, delete, add, remove, color, list, info").color(NamedTextColor.RED));
+                return false;
+        }
+    }
+
+    private boolean handleTeamCreate(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(Component.text("Uso: /uhc team create <nombre> [color]").color(NamedTextColor.RED));
+            return false;
+        }
+
+        // Join all remaining args as team name (allows spaces)
+        StringBuilder teamNameBuilder = new StringBuilder();
+        int lastIndex = args.length;
+
+        // Check if last arg is a color
+        ChatColor color = ChatColor.WHITE;
+        try {
+            color = ChatColor.valueOf(args[args.length - 1].toUpperCase());
+            lastIndex = args.length - 1;
+        } catch (IllegalArgumentException ignored) {
+            // Last arg is not a color, use default
+        }
+
+        for (int i = 2; i < lastIndex; i++) {
+            if (i > 2) teamNameBuilder.append(" ");
+            teamNameBuilder.append(args[i]);
+        }
+
+        String teamName = teamNameBuilder.toString();
+
+        if (game.getTeamManager().createTeam(teamName, color)) {
+            sender.sendMessage(Component.text("Equipo creado: ").color(NamedTextColor.GREEN)
+                .append(Component.text(teamName).color(chatColorToNamedTextColor(color))));
+            return true;
+        } else {
+            sender.sendMessage(Component.text("Error: Ya existe un equipo con ese nombre").color(NamedTextColor.RED));
+            return false;
+        }
+    }
+
+    private boolean handleTeamDelete(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(Component.text("Uso: /uhc team delete <nombre>").color(NamedTextColor.RED));
+            return false;
+        }
+
+        String teamName = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
+
+        if (game.getTeamManager().deleteTeam(teamName)) {
+            sender.sendMessage(Component.text("Equipo eliminado: " + teamName).color(NamedTextColor.GREEN));
+            return true;
+        } else {
+            sender.sendMessage(Component.text("Error: No existe un equipo con ese nombre").color(NamedTextColor.RED));
+            return false;
+        }
+    }
+
+    private boolean handleTeamAdd(CommandSender sender, String[] args) {
+        if (args.length < 4) {
+            sender.sendMessage(Component.text("Uso: /uhc team add <equipo> <jugador>").color(NamedTextColor.RED));
+            return false;
+        }
+
+        String playerName = args[args.length - 1];
+        String teamName = String.join(" ", Arrays.copyOfRange(args, 2, args.length - 1));
+
+        Player player = Bukkit.getPlayer(playerName);
+        if (player == null) {
+            sender.sendMessage(Component.text("Error: Jugador no encontrado").color(NamedTextColor.RED));
+            return false;
+        }
+
+        if (game.getTeamManager().addPlayerToTeam(teamName, player.getUniqueId())) {
+            sender.sendMessage(Component.text("Jugador " + player.getName() + " añadido al equipo " + teamName).color(NamedTextColor.GREEN));
+            game.getTeamManager().addPlayerToScoreboardTeam(player);
+            return true;
+        } else {
+            sender.sendMessage(Component.text("Error: No existe un equipo con ese nombre").color(NamedTextColor.RED));
+            return false;
+        }
+    }
+
+    private boolean handleTeamRemove(CommandSender sender, String[] args) {
+        if (args.length < 4) {
+            sender.sendMessage(Component.text("Uso: /uhc team remove <equipo> <jugador>").color(NamedTextColor.RED));
+            return false;
+        }
+
+        String playerName = args[args.length - 1];
+        String teamName = String.join(" ", Arrays.copyOfRange(args, 2, args.length - 1));
+
+        Player player = Bukkit.getPlayer(playerName);
+        UUID playerId;
+        if (player != null) {
+            playerId = player.getUniqueId();
+        } else {
+            // Try to get offline player
+            playerId = Bukkit.getOfflinePlayer(playerName).getUniqueId();
+        }
+
+        if (game.getTeamManager().removePlayerFromTeam(teamName, playerId)) {
+            sender.sendMessage(Component.text("Jugador " + playerName + " removido del equipo " + teamName).color(NamedTextColor.GREEN));
+            if (player != null) {
+                game.getTeamManager().removePlayerFromScoreboardTeams(player);
+            }
+            return true;
+        } else {
+            sender.sendMessage(Component.text("Error: No existe un equipo con ese nombre o el jugador no está en el equipo").color(NamedTextColor.RED));
+            return false;
+        }
+    }
+
+    private boolean handleTeamColor(CommandSender sender, String[] args) {
+        if (args.length < 4) {
+            sender.sendMessage(Component.text("Uso: /uhc team color <equipo> <color>").color(NamedTextColor.RED));
+            return false;
+        }
+
+        String colorName = args[args.length - 1].toUpperCase();
+        String teamName = String.join(" ", Arrays.copyOfRange(args, 2, args.length - 1));
+
+        ChatColor color;
+        try {
+            color = ChatColor.valueOf(colorName);
+        } catch (IllegalArgumentException e) {
+            sender.sendMessage(Component.text("Error: Color inválido. Colores disponibles: RED, BLUE, GREEN, YELLOW, AQUA, etc.").color(NamedTextColor.RED));
+            return false;
+        }
+
+        if (game.getTeamManager().setTeamColor(teamName, color)) {
+            sender.sendMessage(Component.text("Color del equipo " + teamName + " cambiado a ").color(NamedTextColor.GREEN)
+                .append(Component.text(colorName).color(chatColorToNamedTextColor(color))));
+            return true;
+        } else {
+            sender.sendMessage(Component.text("Error: No existe un equipo con ese nombre").color(NamedTextColor.RED));
+            return false;
+        }
+    }
+
+    private boolean handleTeamList(CommandSender sender) {
+        var teams = game.getTeamManager().getAllTeams();
+
+        if (teams.isEmpty()) {
+            sender.sendMessage(Component.text("No hay equipos creados").color(NamedTextColor.YELLOW));
+            return true;
+        }
+
+        sender.sendMessage(Component.text("=== Equipos ===").color(NamedTextColor.GOLD));
+        for (Team team : teams) {
+            sender.sendMessage(Component.text("- ").color(NamedTextColor.GRAY)
+                .append(Component.text(team.getName()).color(chatColorToNamedTextColor(team.getColor())))
+                .append(Component.text(" (" + team.getMemberCount() + " jugadores)").color(NamedTextColor.GRAY)));
+        }
+        return true;
+    }
+
+    private boolean handleTeamInfo(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(Component.text("Uso: /uhc team info <nombre>").color(NamedTextColor.RED));
+            return false;
+        }
+
+        String teamName = String.join(" ", Arrays.copyOfRange(args, 2, args.length));
+        Team team = game.getTeamManager().getTeam(teamName);
+
+        if (team == null) {
+            sender.sendMessage(Component.text("Error: No existe un equipo con ese nombre").color(NamedTextColor.RED));
+            return false;
+        }
+
+        sender.sendMessage(Component.text("=== Información del equipo ===").color(NamedTextColor.GOLD));
+        sender.sendMessage(Component.text("Nombre: ").color(NamedTextColor.YELLOW)
+            .append(Component.text(team.getName()).color(chatColorToNamedTextColor(team.getColor()))));
+        sender.sendMessage(Component.text("Color: " + team.getColor().name()).color(NamedTextColor.YELLOW));
+        sender.sendMessage(Component.text("Miembros (" + team.getMemberCount() + "):").color(NamedTextColor.YELLOW));
+
+        for (UUID memberId : team.getMembers()) {
+            Player player = Bukkit.getPlayer(memberId);
+            String playerName = player != null ? player.getName() : Bukkit.getOfflinePlayer(memberId).getName();
+            String status = player != null ? " (Online)" : " (Offline)";
+            sender.sendMessage(Component.text("  - " + playerName + status).color(NamedTextColor.GRAY));
+        }
+
+        return true;
+    }
+
     private void sendHelp(CommandSender sender) {
         sender.sendMessage(Component.text("=== Comandos UHC ===").color(NamedTextColor.GOLD));
         sender.sendMessage(Component.text("/uhc start").color(NamedTextColor.YELLOW).append(Component.text(" - Inicia el UHC").color(NamedTextColor.GRAY)));
@@ -269,11 +492,13 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(Component.text("/uhc pause").color(NamedTextColor.YELLOW).append(Component.text(" - Pausa el timer").color(NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("/uhc resume").color(NamedTextColor.YELLOW).append(Component.text(" - Reanuda el timer").color(NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("/uhc reset").color(NamedTextColor.YELLOW).append(Component.text(" - Resetea todo").color(NamedTextColor.GRAY)));
-        sender.sendMessage(Component.text("/uhc time <set|add|remove> <tiempo>").color(NamedTextColor.YELLOW).append(Component.text(" - Ajusta tiempo").color(NamedTextColor.GRAY)));
+        sender.sendMessage(Component.text("/uhc time <set|add|remove> <tiempo>").color(NamedTextColor.YELLOW).append(Component.text(" - Ajusta tiempo transcurrido").color(NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("/uhc config gamerule <regla> <valor>").color(NamedTextColor.YELLOW).append(Component.text(" - Game rule").color(NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("/uhc config <categoria> <clave> <valor>").color(NamedTextColor.YELLOW).append(Component.text(" - Config").color(NamedTextColor.GRAY)));
+        sender.sendMessage(Component.text("/uhc team <create|add|remove|color|list|info>").color(NamedTextColor.YELLOW).append(Component.text(" - Equipos").color(NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("/uhc reload").color(NamedTextColor.YELLOW).append(Component.text(" - Recarga config").color(NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("/uhc status").color(NamedTextColor.YELLOW).append(Component.text(" - Estado").color(NamedTextColor.GRAY)));
+        sender.sendMessage(Component.text("NOTA: Todos los tiempos son TRANSCURRIDOS desde el inicio").color(NamedTextColor.YELLOW));
     }
 
     @Nullable
@@ -282,14 +507,97 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
         List<String> completions = new ArrayList<>();
 
         if (args.length == 1) {
-            completions.addAll(Arrays.asList("start", "stop", "pause", "resume", "reset", "time", "config", "reload", "status"));
+            completions.addAll(Arrays.asList("start", "stop", "pause", "resume", "reset", "time", "config", "team", "reload", "status"));
         } else if (args.length == 2) {
             if (args[0].equalsIgnoreCase("time")) {
                 completions.addAll(Arrays.asList("set", "add", "remove"));
             } else if (args[0].equalsIgnoreCase("config")) {
                 completions.addAll(Arrays.asList("gamerule", "time", "border", "messages", "sounds", "teleport"));
+            } else if (args[0].equalsIgnoreCase("team")) {
+                completions.addAll(Arrays.asList("create", "delete", "add", "remove", "color", "list", "info"));
             }
-        } else if (args.length == 3) {
+        } else if (args.length >= 3) {
+            if (args[0].equalsIgnoreCase("team")) {
+                String teamSubCmd = args[1].toLowerCase();
+
+                // For commands that need team name suggestions
+                if (teamSubCmd.equals("delete") || teamSubCmd.equals("info")) {
+                    // Suggest team names for all remaining args
+                    for (var team : game.getTeamManager().getAllTeams()) {
+                        completions.add(team.getName());
+                    }
+                } else if (teamSubCmd.equals("create") && args.length >= 4) {
+                    // Last arg can be a color
+                    completions.addAll(Arrays.asList("RED", "BLUE", "GREEN", "YELLOW", "AQUA", "LIGHT_PURPLE",
+                                                     "WHITE", "GRAY", "DARK_RED", "DARK_BLUE", "DARK_GREEN",
+                                                     "DARK_AQUA", "GOLD", "DARK_GRAY", "BLACK", "DARK_PURPLE"));
+                } else if (teamSubCmd.equals("add")) {
+                    // Try to reconstruct team name from previous args
+                    String partialTeamName = String.join(" ", Arrays.copyOfRange(args, 2, args.length - 1)) + " " + args[args.length - 1];
+
+                    // If we can find a matching team, suggest players
+                    boolean foundTeam = false;
+                    for (var team : game.getTeamManager().getAllTeams()) {
+                        if (team.getName().equals(String.join(" ", Arrays.copyOfRange(args, 2, args.length - 1)))) {
+                            // Suggest players
+                            for (Player p : org.bukkit.Bukkit.getOnlinePlayers()) {
+                                completions.add(p.getName());
+                            }
+                            foundTeam = true;
+                            break;
+                        }
+                    }
+
+                    // If no team found yet, suggest team names
+                    if (!foundTeam) {
+                        for (var team : game.getTeamManager().getAllTeams()) {
+                            completions.add(team.getName());
+                        }
+                    }
+                } else if (teamSubCmd.equals("remove")) {
+                    // Try to reconstruct team name
+                    boolean foundTeam = false;
+                    for (var team : game.getTeamManager().getAllTeams()) {
+                        if (team.getName().equals(String.join(" ", Arrays.copyOfRange(args, 2, args.length - 1)))) {
+                            // Suggest team members
+                            for (UUID memberId : team.getMembers()) {
+                                var offlinePlayer = org.bukkit.Bukkit.getOfflinePlayer(memberId);
+                                if (offlinePlayer.getName() != null) {
+                                    completions.add(offlinePlayer.getName());
+                                }
+                            }
+                            foundTeam = true;
+                            break;
+                        }
+                    }
+
+                    if (!foundTeam) {
+                        for (var team : game.getTeamManager().getAllTeams()) {
+                            completions.add(team.getName());
+                        }
+                    }
+                } else if (teamSubCmd.equals("color")) {
+                    // Try to find matching team
+                    boolean foundTeam = false;
+                    for (var team : game.getTeamManager().getAllTeams()) {
+                        if (team.getName().equals(String.join(" ", Arrays.copyOfRange(args, 2, args.length - 1)))) {
+                            // Suggest colors
+                            completions.addAll(Arrays.asList("RED", "BLUE", "GREEN", "YELLOW", "AQUA", "LIGHT_PURPLE",
+                                                             "WHITE", "GRAY", "DARK_RED", "DARK_BLUE", "DARK_GREEN",
+                                                             "DARK_AQUA", "GOLD", "DARK_GRAY", "BLACK", "DARK_PURPLE"));
+                            foundTeam = true;
+                            break;
+                        }
+                    }
+
+                    if (!foundTeam) {
+                        for (var team : game.getTeamManager().getAllTeams()) {
+                            completions.add(team.getName());
+                        }
+                    }
+                }
+            }
+        } else if (args.length == 3 && !args[0].equalsIgnoreCase("team")) {
             if (args[0].equalsIgnoreCase("config")) {
                 String category = args[1].toLowerCase();
                 switch (category) {
@@ -367,5 +675,27 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
         }
 
         return result;
+    }
+
+    private NamedTextColor chatColorToNamedTextColor(ChatColor chatColor) {
+        switch (chatColor) {
+            case BLACK: return NamedTextColor.BLACK;
+            case DARK_BLUE: return NamedTextColor.DARK_BLUE;
+            case DARK_GREEN: return NamedTextColor.DARK_GREEN;
+            case DARK_AQUA: return NamedTextColor.DARK_AQUA;
+            case DARK_RED: return NamedTextColor.DARK_RED;
+            case DARK_PURPLE: return NamedTextColor.DARK_PURPLE;
+            case GOLD: return NamedTextColor.GOLD;
+            case GRAY: return NamedTextColor.GRAY;
+            case DARK_GRAY: return NamedTextColor.DARK_GRAY;
+            case BLUE: return NamedTextColor.BLUE;
+            case GREEN: return NamedTextColor.GREEN;
+            case AQUA: return NamedTextColor.AQUA;
+            case RED: return NamedTextColor.RED;
+            case LIGHT_PURPLE: return NamedTextColor.LIGHT_PURPLE;
+            case YELLOW: return NamedTextColor.YELLOW;
+            case WHITE: return NamedTextColor.WHITE;
+            default: return NamedTextColor.WHITE;
+        }
     }
 }
