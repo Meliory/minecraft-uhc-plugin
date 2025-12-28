@@ -72,12 +72,14 @@ public class UHCConfig {
         config.set("teleport_settings.time_of_day", 0);
         config.set("teleport_settings.clear_inventory", true);
         config.set("teleport_settings.gamemode", "SURVIVAL");
+        config.set("teleport_settings.difficulty", "HARD");
         config.set("teleport_settings.starter_kit", new ArrayList<>());
         config.setComments("teleport_settings", Arrays.asList(
             "Configuración del teletransporte inicial",
             "time_of_day: Hora del día al teletransportar (0-24000)",
             "clear_inventory: Limpiar inventario al teletransportar",
             "gamemode: Modo de juego al teletransportar",
+            "difficulty: Dificultad del mundo (PEACEFUL, EASY, NORMAL, HARD)",
             "starter_kit: Lista de items iniciales (formato: minecraft:item_name)"
         ));
 
@@ -108,17 +110,89 @@ public class UHCConfig {
             "10800 = 03:00:00 (final)"
         ));
 
-        // Game Rules
-        config.set("game_rules.naturalRegeneration", "false");
-        config.set("game_rules.announceAdvancements", "false");
-        config.set("game_rules.doPatrolSpawning", "false");
-        config.set("game_rules.randomTickSpeed", "3");
-        config.set("game_rules.doTraderSpawning", "false");
-        config.set("game_rules.doInsomnia", "false");
+        // Game Rules (1.21.11 format: snake_case)
         config.setComments("game_rules", Arrays.asList(
-            "Game rules de Minecraft a aplicar en todas las dimensiones",
-            "Formato: nombre_regla: valor"
+            "============================================================",
+            "GAMERULES DE MINECRAFT 1.21.11",
+            "============================================================",
+            "NOTA: Todas las gamerules se aplican a TODAS las dimensiones (Overworld, Nether, End)",
+            "Formato nuevo de 1.21.11: snake_case",
+            "Las gamerules que NO están aquí mantendrán sus valores por defecto de Minecraft",
+            "",
+            "VALORES MODIFICADOS PARA UHC:",
+            "- natural_health_regeneration: false (sin regeneración natural)",
+            "- show_advancement_messages: false (sin anuncios de logros)",
+            "- spawn_patrols: false (sin patrullas)",
+            "- spawn_wandering_traders: false (sin comerciantes errantes)",
+            "- spawn_phantoms: false (sin phantoms por insomnio)",
+            "- players_nether_portal_default_delay: 9999 (sin portal tracking automático)",
+            "- respawn_radius: 0 (spawn exacto en 0,0)",
+            "",
+            "El resto mantienen valores por defecto de Minecraft"
         ));
+
+        // Regeneración y Salud
+        config.set("game_rules.natural_health_regeneration", "false");
+        config.set("game_rules.drowning_damage", "true");
+        config.set("game_rules.fall_damage", "true");
+        config.set("game_rules.fire_damage", "true");
+        config.set("game_rules.freeze_damage", "true");
+
+        // Mob Spawning
+        config.set("game_rules.spawn_mobs", "true");
+        config.set("game_rules.spawn_patrols", "false");
+        config.set("game_rules.spawn_phantoms", "false");
+        config.set("game_rules.spawn_wandering_traders", "false");
+
+        // Mob Behavior
+        config.set("game_rules.mob_griefing", "true");
+        config.set("game_rules.raids", "true");
+
+        // Drops y Loot
+        config.set("game_rules.mob_drops", "true");
+        config.set("game_rules.block_drops", "true");
+        config.set("game_rules.entity_drops", "true");
+        config.set("game_rules.keep_inventory", "false");
+
+        // World Mechanics
+        config.set("game_rules.advance_time", "true");
+        config.set("game_rules.advance_weather", "true");
+        config.set("game_rules.random_tick_speed", "3");
+
+        // Portales y Respawn
+        config.set("game_rules.players_nether_portal_default_delay", "9999");
+        config.set("game_rules.players_nether_portal_creative_delay", "9999");
+        config.set("game_rules.respawn_radius", "0");
+        config.set("game_rules.immediate_respawn", "false");
+        config.set("game_rules.locator_bar", "false");
+
+        // Mensajes y Anuncios
+        config.set("game_rules.show_death_messages", "true");
+        config.set("game_rules.show_advancement_messages", "false");
+        config.set("game_rules.send_command_feedback", "true");
+        config.set("game_rules.log_admin_commands", "true");
+        config.set("game_rules.command_block_output", "true");
+
+        // Jugadores
+        config.set("game_rules.spectators_generate_chunks", "false");
+        config.set("game_rules.reduced_debug_info", "false");
+        config.set("game_rules.player_movement_check", "true");
+        config.set("game_rules.elytra_movement_check", "true");
+
+        // Entidades
+        config.set("game_rules.max_entity_cramming", "24");
+        config.set("game_rules.projectiles_can_break_blocks", "true");
+
+        // Comandos
+        config.set("game_rules.max_command_sequence_length", "65536");
+        config.set("game_rules.max_command_forks", "65536");
+        config.set("game_rules.max_block_modifications", "32768");
+
+        // Crafting
+        config.set("game_rules.limited_crafting", "false");
+
+        // Fire Spread
+        config.set("game_rules.fire_spread_radius_around_player", "32");
 
         // Loot Tables
         config.set("loot_tables.minecraft:entities/ghast.remove_items", Collections.singletonList("minecraft:ghast_tear"));
@@ -146,10 +220,18 @@ public class UHCConfig {
         config.set("messages.error_no_world", "&cError: No se encontro un mundo valido");
         config.set("messages.error_teleport_failed", "&cError: Fallo el teletransporte");
         config.set("messages.actionbar_time", "&eTiempo: &f{time}");
+        config.set("messages.nether_closed", "&c&l>> &cEL NETHER HA SIDO CERRADO!");
+        config.set("messages.game_ended", "&4&l>> &cEL EVENTO UHC HA FINALIZADO!");
+        config.set("messages.team_winner_title", "&6&lEQUIPO GANADOR");
+        config.set("messages.team_winner_subtitle", "{winner}");
+        config.set("messages.individual_winner_title", "&6&lGANADOR");
+        config.set("messages.individual_winner_subtitle", "&e{winner}");
+        config.set("messages.team_winner_broadcast", "&6&l>> EQUIPO GANADOR: {winner}");
+        config.set("messages.individual_winner_broadcast", "&6&l>> GANADOR: {winner}");
         config.setComments("messages", Arrays.asList(
             "Mensajes del plugin",
             "Usa códigos de color legacy: &e (amarillo), &c (rojo), &a (verde), etc.",
-            "Variables disponibles: {time}"
+            "Variables disponibles: {time}, {winner}"
         ));
 
         // Sounds
@@ -161,6 +243,7 @@ public class UHCConfig {
         config.set("sounds.deathmatch", "minecraft:entity.wither.death");
         config.set("sounds.announcement", "minecraft:block.note_block.bell");
         config.set("sounds.teleport", "minecraft:entity.enderman.teleport");
+        config.set("sounds.resurrection", "minecraft:entity.lightning_bolt.thunder");
         config.setComments("sounds", Arrays.asList(
             "Sonidos del plugin",
             "Formato: minecraft:nombre_del_sonido"
@@ -195,15 +278,82 @@ public class UHCConfig {
             "Usa & para códigos de color (ejemplo: &e = amarillo, &c = rojo)"
         ));
 
-        // Death Handling
-        config.set("ban_on_death", false);
-        config.set("ban_duration_minutes", 0); // 0 = permanente hasta desbanear
-        config.set("ban_on_death_message", "Has sido eliminado del UHC. Podrás volver a entrar cuando termine la partida.");
-        config.setComments("ban_on_death", Arrays.asList(
-            "Configuración de muerte en el UHC",
-            "ban_on_death: Si se debe banear al jugador al morir (true) o ponerlo en espectador (false)",
-            "ban_duration_minutes: Duración del baneo en minutos (0 = permanente hasta /uhc reset)",
-            "ban_on_death_message: Mensaje mostrado al jugador cuando es baneado"
+        // Death Mode Configuration
+        config.set("death_mode", "LIMBO");
+        config.setComments("death_mode", Arrays.asList(
+            "============================================================",
+            "CONFIGURACIÓN DE MUERTE Y RESURRECCIÓN",
+            "============================================================",
+            "",
+            "Modo de muerte (qué sucede cuando un jugador muere)",
+            "Opciones:",
+            "  BAN       - El jugador es baneado del servidor (no puede revivir)",
+            "  SPECTATOR - El jugador pasa a modo espectador (no puede revivir)",
+            "  LIMBO     - El jugador es enviado a la dimensión LIMBO (puede ser revivido)"
+        ));
+
+        // Ban Settings
+        config.set("ban_settings.duration_minutes", 0);
+        config.set("ban_settings.message", "Has sido eliminado del UHC. Podrás volver a entrar cuando termine la partida.");
+        config.setComments("ban_settings", Arrays.asList(
+            "Configuración de baneo (solo aplicable si death_mode = BAN)",
+            "duration_minutes: Duración del baneo en minutos (0 = permanente hasta /uhc reset)",
+            "message: Mensaje mostrado al jugador cuando es baneado"
+        ));
+
+        // Resurrection Configuration
+        config.set("resurrection.enabled", true);
+        config.set("resurrection.messages.sent_to_limbo", "&cHas muerto! Espera a que un compañero de equipo te reviva con el Totem de Resurrección.");
+        config.set("resurrection.messages.revived", "&a¡Has sido revivido! Vuelves al juego sin items.");
+        config.set("resurrection.messages.revived_teammate", "&aHas revivido a &e{player}&a! Aparecerá junto a ti.");
+        config.set("resurrection.messages.broadcast", "&6&l¡RESURRECCIÓN! &e{revived} &aha sido revivido por &e{reviver}&a!");
+        config.set("resurrection.messages.cannot_revive", "&cNo puedes revivir a nadie en este momento.");
+        config.setComments("resurrection", Arrays.asList(
+            "Configuración de resurrección (solo aplicable si death_mode = LIMBO)",
+            "enabled: Si la resurrección está habilitada",
+            "IMPORTANTE: Solo funciona si death_mode = LIMBO"
+        ));
+
+        // Limbo Configuration
+        config.set("limbo.block", "minecraft:black_concrete");
+        config.set("limbo.cube_radius", 3);
+        config.setComments("limbo", Arrays.asList(
+            "Configuración de la dimensión LIMBO",
+            "NOTA: El LIMBO es un mundo separado (uhc_limbo) tipo VOID creado automáticamente",
+            "block: Bloque que rodea al jugador en el LIMBO",
+            "cube_radius: Tamaño del cubo de bloques (radio desde el jugador)"
+        ));
+
+        // Scheduled Potion Effects
+        Map<String, Object> effect1 = new LinkedHashMap<>();
+        effect1.put("type", "GLOWING");
+        effect1.put("duration_seconds", 600);
+        effect1.put("amplifier", 0);
+        effect1.put("ambient", false);
+        effect1.put("show_particles", true);
+        effect1.put("show_icon", true);
+
+        Map<String, Object> scheduledEffect = new LinkedHashMap<>();
+        scheduledEffect.put("trigger_at_seconds", 10200);
+        scheduledEffect.put("effects", Collections.singletonList(effect1));
+
+        config.set("scheduled_potion_effects", Collections.singletonList(scheduledEffect));
+        config.setComments("scheduled_potion_effects", Arrays.asList(
+            "============================================================",
+            "EFECTOS DE POCIÓN PROGRAMADOS",
+            "============================================================",
+            "Aplica efectos de poción a TODOS los jugadores vivos en momentos específicos",
+            "Formato:",
+            "  - trigger_at_seconds: Segundos transcurridos desde el inicio",
+            "    effects:",
+            "      - type: Tipo de efecto (GLOWING, SPEED, WEAKNESS, etc.)",
+            "        duration_seconds: Duración del efecto en segundos",
+            "        amplifier: Nivel del efecto (0 = nivel I, 1 = nivel II, etc.)",
+            "        ambient: true/false (partículas reducidas)",
+            "        show_particles: true/false (mostrar partículas)",
+            "        show_icon: true/false (mostrar icono)",
+            "",
+            "EJEMPLO: Glowing a todos los jugadores a las 2h 50min (10200 segundos)"
         ));
 
         saveConfig();

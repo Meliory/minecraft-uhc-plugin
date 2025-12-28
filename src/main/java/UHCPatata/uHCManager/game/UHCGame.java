@@ -1,9 +1,12 @@
 package UHCPatata.uHCManager.game;
 
+import UHCPatata.uHCManager.api.ResurrectionAPI;
 import UHCPatata.uHCManager.config.UHCConfig;
 import UHCPatata.uHCManager.listeners.ChatListener;
 import UHCPatata.uHCManager.listeners.DeathMemorialListener;
 import UHCPatata.uHCManager.listeners.DeathGameModeListener;
+import UHCPatata.uHCManager.listeners.PvPListener;
+import UHCPatata.uHCManager.listeners.TotemUseListener;
 import UHCPatata.uHCManager.managers.*;
 import UHCPatata.uHCManager.timer.UHCTimer;
 import UHCPatata.uHCManager.timer.TimerState;
@@ -34,7 +37,11 @@ public class UHCGame {
     private final UHCScoreboardManager scoreboardManager;
     private final DimensionManager dimensionManager;
     private final WinnerDetectionManager winnerDetectionManager;
+    private final LimboManager limboManager;
+    private final ResurrectionManager resurrectionManager;
     private final DeathGameModeListener deathGameModeListener;
+    private final TotemUseListener totemUseListener;
+    private final ScheduledPotionEffectsManager potionEffectsManager;
 
     private GamePhase currentPhase;
     private BukkitRunnable gameLoop;
@@ -82,7 +89,17 @@ public class UHCGame {
         boolean endBlocked = config.getBoolean("dimension_closures.end.enabled", true);
         this.dimensionManager = new DimensionManager(plugin, endBlocked);
         this.winnerDetectionManager = new WinnerDetectionManager(plugin, teamManager);
-        this.deathGameModeListener = new DeathGameModeListener(plugin, this, config);
+
+        // Initialize resurrection system
+        this.limboManager = new LimboManager(plugin, config);
+        this.resurrectionManager = new ResurrectionManager(plugin, config, limboManager, teamManager, winnerDetectionManager);
+        this.resurrectionManager.setScoreboardManager(scoreboardManager); // Connect scoreboard manager
+        this.deathGameModeListener = new DeathGameModeListener(plugin, this, config, limboManager);
+        this.totemUseListener = new TotemUseListener(plugin, resurrectionManager);
+        this.potionEffectsManager = new ScheduledPotionEffectsManager(plugin, config);
+
+        // Initialize public API
+        ResurrectionAPI.initialize(resurrectionManager);
 
         this.currentPhase = GamePhase.WAITING;
         this.triggeredAnnouncements = new HashSet<>();
@@ -95,10 +112,15 @@ public class UHCGame {
     private void registerListeners() {
         plugin.getServer().getPluginManager().registerEvents(new ChatListener(teamManager), plugin);
         plugin.getServer().getPluginManager().registerEvents(new DeathMemorialListener(plugin), plugin);
+        plugin.getServer().getPluginManager().registerEvents(new PvPListener(this), plugin);
         plugin.getServer().getPluginManager().registerEvents(dimensionManager, plugin);
         plugin.getServer().getPluginManager().registerEvents(winnerDetectionManager, plugin);
         plugin.getServer().getPluginManager().registerEvents(killTracker, plugin);
         plugin.getServer().getPluginManager().registerEvents(deathGameModeListener, plugin);
+
+        // Register resurrection system listeners
+        plugin.getServer().getPluginManager().registerEvents(limboManager, plugin);
+        plugin.getServer().getPluginManager().registerEvents(totemUseListener, plugin);
 
         // Set winner callback
         winnerDetectionManager.setWinnerCallback(this::announceWinner);
@@ -300,6 +322,9 @@ public class UHCGame {
         inDeathmatch = false;
         triggeredAnnouncements.clear();
 
+        // Refresh all scoreboard teams to ensure colors are applied correctly in tab list
+        teamManager.refreshAllScoreboardTeams();
+
         timer.start();
         announcementManager.announceStart();
         soundManager.playSound("start");
@@ -350,6 +375,21 @@ public class UHCGame {
         if (targetWorld == null) {
             plugin.getLogger().warning("[UHC Game] No valid world found for player spread");
             return;
+        }
+
+        // Apply difficulty to all worlds
+        String difficultyStr = config.getString("teleport_settings.difficulty", "HARD");
+        try {
+            org.bukkit.Difficulty difficulty = org.bukkit.Difficulty.valueOf(difficultyStr.toUpperCase());
+            for (org.bukkit.World world : plugin.getServer().getWorlds()) {
+                world.setDifficulty(difficulty);
+            }
+            plugin.getLogger().info("[UHC Game] Set difficulty to: " + difficulty + " in all worlds");
+        } catch (IllegalArgumentException e) {
+            plugin.getLogger().warning("[UHC Game] Invalid difficulty: " + difficultyStr + ", using HARD");
+            for (org.bukkit.World world : plugin.getServer().getWorlds()) {
+                world.setDifficulty(org.bukkit.Difficulty.HARD);
+            }
         }
 
         long timeOfDay = config.getLong("teleport_settings.time_of_day", 0);
@@ -477,6 +517,9 @@ public class UHCGame {
 
                 checkCustomAnnouncements(elapsed);
 
+                // Check and apply scheduled potion effects
+                potionEffectsManager.checkAndApplyEffects(elapsed);
+
                 if (System.currentTimeMillis() - lastAnnouncementTime >= announcementInterval) {
                     announcementManager.announceTimeRemaining(TimeFormatter.formatMillis(remaining));
                     soundManager.playSound("announcement");
@@ -538,7 +581,8 @@ public class UHCGame {
     private void closeNether() {
         netherClosed = true;
         dimensionManager.closeNether();
-        announcementManager.broadcast("&c&l>> &cEL NETHER HA SIDO CERRADO!");
+        String message = config.getString("messages.nether_closed", "&c&l>> &cEL NETHER HA SIDO CERRADO!");
+        announcementManager.broadcast(message);
         plugin.getLogger().info("[UHC Game] Nether closed");
     }
 
@@ -553,17 +597,31 @@ public class UHCGame {
             gameLoop.cancel();
         }
 
+        // Remove all players from LIMBO and set them to spectator
+        handleLimboPlayersOnGameEnd();
+
         // Announce winner with title
         String title;
         String subtitle;
+        String broadcast;
 
         if (isTeam) {
-            title = "§6§lEQUIPO GANADOR";
-            subtitle = winnerName;
+            title = config.getString("messages.team_winner_title", "&6&lEQUIPO GANADOR");
+            subtitle = config.getString("messages.team_winner_subtitle", "{winner}").replace("{winner}", winnerName);
+            broadcast = config.getString("messages.team_winner_broadcast", "&6&l>> EQUIPO GANADOR: {winner}").replace("{winner}", winnerName);
         } else {
-            title = "§6§lGANADOR";
-            subtitle = "§e" + winnerName;
+            title = config.getString("messages.individual_winner_title", "&6&lGANADOR");
+            subtitle = config.getString("messages.individual_winner_subtitle", "&e{winner}").replace("{winner}", winnerName);
+            broadcast = config.getString("messages.individual_winner_broadcast", "&6&l>> GANADOR: {winner}").replace("{winner}", winnerName);
         }
+
+        // Convert color codes
+        title = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacyAmpersand().serialize(
+            net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection().deserialize(title)
+        );
+        subtitle = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacyAmpersand().serialize(
+            net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection().deserialize(subtitle)
+        );
 
         for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
             player.showTitle(Title.title(
@@ -578,10 +636,13 @@ public class UHCGame {
         }
 
         // Broadcast message
-        announcementManager.broadcast("&6&l>> " + (isTeam ? "EQUIPO GANADOR: " : "GANADOR: ") + winnerName);
+        announcementManager.broadcast(broadcast);
 
         // Launch fireworks
         launchFireworks();
+
+        // Teleport spectators to a winner
+        teleportSpectatorsToWinner();
 
         plugin.getLogger().info("[UHC Game] Winner announced: " + winnerName + " (Team: " + isTeam + ")");
     }
@@ -647,7 +708,8 @@ public class UHCGame {
             gameLoop.cancel();
         }
 
-        announcementManager.broadcast("&4&l>> &cEL EVENTO UHC HA FINALIZADO!");
+        String message = config.getString("messages.game_ended", "&4&l>> &cEL EVENTO UHC HA FINALIZADO!");
+        announcementManager.broadcast(message);
         plugin.getLogger().info("[UHC Game] Game ended");
     }
 
@@ -681,6 +743,7 @@ public class UHCGame {
         borderManager.reset();
         deathGameModeListener.reset();
         teamManager.clearAllScoreboardTeamMembers();
+        potionEffectsManager.reset();
         triggeredAnnouncements.clear();
         pvpEnabled = false;
         borderClosing = false;
@@ -711,5 +774,91 @@ public class UHCGame {
 
     public PlayerSpreadManager getPlayerSpreadManager() {
         return playerSpreadManager;
+    }
+
+    public boolean isPvPEnabled() {
+        return pvpEnabled;
+    }
+
+    /**
+     * Handles all LIMBO players when the game ends
+     * Removes them from LIMBO and sets them to spectator
+     */
+    private void handleLimboPlayersOnGameEnd() {
+        org.bukkit.World overworld = plugin.getServer().getWorld("world");
+        if (overworld == null) {
+            plugin.getLogger().warning("[UHC Game] Cannot find overworld for LIMBO cleanup");
+            return;
+        }
+
+        org.bukkit.Location spawn = new org.bukkit.Location(overworld, 0.5, overworld.getHighestBlockYAt(0, 0) + 1, 0.5);
+
+        // Get all players in LIMBO before clearing
+        java.util.Set<java.util.UUID> limboPlayers = new java.util.HashSet<>(limboManager.getPlayersInLimbo());
+
+        plugin.getLogger().info("[UHC Game] Processing " + limboPlayers.size() + " LIMBO players");
+
+        for (java.util.UUID playerId : limboPlayers) {
+            org.bukkit.entity.Player player = plugin.getServer().getPlayer(playerId);
+            if (player != null && player.isOnline()) {
+                plugin.getLogger().info("[UHC Game] Teleporting LIMBO player: " + player.getName());
+
+                // Teleport to spawn and set to spectator
+                player.teleportAsync(spawn).thenAccept(success -> {
+                    if (success) {
+                        player.setGameMode(org.bukkit.GameMode.SPECTATOR);
+                        plugin.getLogger().info("[UHC Game] " + player.getName() + " set to spectator");
+                    } else {
+                        plugin.getLogger().warning("[UHC Game] Failed to teleport " + player.getName());
+                    }
+                });
+            }
+        }
+
+        // Clear LIMBO after teleporting everyone
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                limboManager.clearLimbo();
+                plugin.getLogger().info("[UHC Game] LIMBO cleared");
+            }
+        }.runTaskLater(plugin, 20L); // Wait 1 second
+    }
+
+    /**
+     * Teleports all spectators to a random winner
+     */
+    private void teleportSpectatorsToWinner() {
+        // Wait 3 seconds before teleporting to ensure everyone is in spectator mode
+        new BukkitRunnable() {
+            @Override
+            public void run() {
+                // Find a winner (any active player in survival/adventure mode)
+                org.bukkit.entity.Player winner = null;
+                for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
+                    if (player.getGameMode() == org.bukkit.GameMode.SURVIVAL ||
+                        player.getGameMode() == org.bukkit.GameMode.ADVENTURE) {
+                        winner = player;
+                        break;
+                    }
+                }
+
+                if (winner == null) {
+                    plugin.getLogger().warning("[UHC Game] No winner found to teleport spectators");
+                    return;
+                }
+
+                org.bukkit.Location winnerLocation = winner.getLocation();
+                plugin.getLogger().info("[UHC Game] Teleporting spectators to winner: " + winner.getName());
+
+                // Teleport all spectators to the winner
+                for (org.bukkit.entity.Player player : plugin.getServer().getOnlinePlayers()) {
+                    if (player.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
+                        player.teleportAsync(winnerLocation);
+                        plugin.getLogger().info("[UHC Game] Teleported " + player.getName() + " to winner");
+                    }
+                }
+            }
+        }.runTaskLater(plugin, 60L); // Wait 3 seconds
     }
 }

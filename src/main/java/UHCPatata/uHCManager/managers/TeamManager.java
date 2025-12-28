@@ -249,9 +249,39 @@ public class TeamManager {
     }
 
     public void refreshAllScoreboardTeams() {
+        plugin.getLogger().info("[TeamManager] Refreshing all scoreboard teams...");
+
         for (Team team : teams.values()) {
-            updateScoreboardTeam(team);
+            org.bukkit.scoreboard.Team scoreboardTeam = scoreboard.getTeam(team.getName());
+            if (scoreboardTeam == null) {
+                scoreboardTeam = scoreboard.registerNewTeam(team.getName());
+            }
+
+            // Update team properties
+            scoreboardTeam.setColor(team.getColor());
+            scoreboardTeam.setPrefix(team.getColorCode());
+            scoreboardTeam.setOption(org.bukkit.scoreboard.Team.Option.NAME_TAG_VISIBILITY,
+                                      org.bukkit.scoreboard.Team.OptionStatus.ALWAYS);
+            scoreboardTeam.setOption(org.bukkit.scoreboard.Team.Option.COLLISION_RULE,
+                                      org.bukkit.scoreboard.Team.OptionStatus.ALWAYS);
+
+            // Clear and re-add all members
+            scoreboardTeam.getEntries().forEach(scoreboardTeam::removeEntry);
+            for (UUID memberId : team.getMembers()) {
+                Player player = Bukkit.getPlayer(memberId);
+                if (player != null && player.isOnline()) {
+                    scoreboardTeam.addEntry(player.getName());
+                    plugin.getLogger().info("[TeamManager] Added " + player.getName() + " to team " + team.getName() + " with color " + team.getColor());
+                }
+            }
         }
+
+        // Force all online players to use the main scoreboard to see the updated teams
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            player.setScoreboard(scoreboard);
+        }
+
+        plugin.getLogger().info("[TeamManager] All scoreboard teams refreshed");
     }
 
     public void addPlayerToScoreboardTeam(Player player) {

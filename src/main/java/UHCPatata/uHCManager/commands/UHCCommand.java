@@ -453,9 +453,20 @@ public class UHCCommand implements CommandExecutor, TabCompleter {
 
         sender.sendMessage(Component.text("=== Equipos ===").color(NamedTextColor.GOLD));
         for (Team team : teams) {
+            // Team header
             sender.sendMessage(Component.text("- ").color(NamedTextColor.GRAY)
                 .append(Component.text(team.getName()).color(chatColorToNamedTextColor(team.getColor())))
                 .append(Component.text(" (" + team.getMemberCount() + " jugadores)").color(NamedTextColor.GRAY)));
+
+            // List members
+            if (team.getMemberCount() > 0) {
+                for (UUID memberId : team.getMembers()) {
+                    Player player = Bukkit.getPlayer(memberId);
+                    String playerName = player != null ? player.getName() : Bukkit.getOfflinePlayer(memberId).getName();
+                    String status = player != null ? " \u2713" : " \u2717"; // ✓ or ✗
+                    sender.sendMessage(Component.text("    " + playerName + status).color(NamedTextColor.DARK_GRAY));
+                }
+            }
         }
         return true;
     }

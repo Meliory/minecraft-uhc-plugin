@@ -133,6 +133,20 @@ public class WinnerDetectionManager implements Listener {
         return new HashSet<>(activePlayers);
     }
 
+    /**
+     * Adds a player back to the active players list
+     * Used when a player is resurrected
+     */
+    public void revivePlayer(UUID playerId) {
+        if (!gameActive) {
+            plugin.getLogger().warning("[Winner Detection] Cannot revive player - game is not active");
+            return;
+        }
+
+        activePlayers.add(playerId);
+        plugin.getLogger().info("[Winner Detection] Player revived and added back to active players. Active: " + activePlayers.size());
+    }
+
     @FunctionalInterface
     public interface WinnerCallback {
         void onWinner(String winnerName, boolean isTeam);
